@@ -8,7 +8,11 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <iphlpapi.h>
+#ifdef _MSC_VER
 #include <shlobj_core.h>
+#else
+#include <shlobj.h>
+#endif
 
 #include <QDir>
 #include <QHostAddress>

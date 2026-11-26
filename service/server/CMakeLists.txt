@@ -181,6 +181,10 @@ if(WIN32)
         gdi32
         Advapi32
         Kernel32
+        fwpuclnt
+        wlanapi
+        windowsapp
+        crypt32
         qt6keychain
     )
 
@@ -488,6 +492,12 @@ else()
     set(RUNTIME_DEPS_DIR ${CMAKE_INSTALL_BINDIR})
 endif()
 
+set(_SERVICE_RUNTIME_DIRS ${CONAN_RUNTIME_LIB_DIRS})
+if(MINGW)
+    get_filename_component(_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    list(APPEND _SERVICE_RUNTIME_DIRS "${_MINGW_BIN_DIR}")
+endif()
+
 install(RUNTIME_DEPENDENCY_SET service_deps
     PRE_EXCLUDE_REGEXES
         [[api-ms-win-.*]]
@@ -501,7 +511,7 @@ install(RUNTIME_DEPENDENCY_SET service_deps
         [[^.*[\\/]system32[\\/].*\.dll$]]
         [[^/lib.*]]
         [[^/usr/lib.*]]
-    DIRECTORIES ${CONAN_RUNTIME_LIB_DIRS}
+    DIRECTORIES ${_SERVICE_RUNTIME_DIRS}
     COMPONENT AmneziaVPN
     DESTINATION "${RUNTIME_DEPS_DIR}"
 )

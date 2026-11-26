@@ -13,6 +13,7 @@
 
 #include "ui/controllers/api/subscriptionUiController.h"
 #include "ui/controllers/api/apiNewsUiController.h"
+#include "ui/controllers/accountUiController.h"
 #include "ui/controllers/appSplitTunnelingUiController.h"
 #include "ui/controllers/allowedDnsUiController.h"
 #include "ui/controllers/connectionUiController.h"
@@ -45,6 +46,7 @@
 #include "core/controllers/api/newsController.h"
 #include "core/controllers/selfhosted/installController.h"
 #include "core/controllers/settingsController.h"
+#include "core/controllers/accountController.h"
 #include "core/controllers/localProxyController.h"
 #include "core/controllers/connectionController.h"
 #include "core/controllers/updateController.h"
@@ -132,6 +134,8 @@ protected:
     ServersController* serversControllerProtected() const { return m_serversController; }
     SettingsUiController* settingsUiControllerProtected() const { return m_settingsUiController; }
     SettingsController* settingsControllerProtected() const { return m_settingsController; }
+    AccountUiController* accountUiControllerProtected() const { return m_accountUiController; }
+    AccountController* accountControllerProtected() const { return m_accountController; }
     AllowedDnsUiController* allowedDnsUiControllerProtected() const { return m_allowedDnsUiController; }
     AllowedDnsController* allowedDnsControllerProtected() const { return m_allowedDnsController; }
     LanguageUiController* languageUiControllerProtected() const { return m_languageUiController; }
@@ -180,6 +184,7 @@ private:
     ImportController* m_importCoreController;
     ExportUiController* m_exportUiController;
     SettingsUiController* m_settingsUiController;
+    AccountUiController* m_accountUiController;
     LocalProxyUiController* m_localProxyUiController;
     LogsUiController* m_logsUiController;
     ServersUiController* m_serversUiController;
@@ -210,6 +215,7 @@ private:
     ExportController* m_exportController;
     ConnectionController* m_connectionController;
     SettingsController* m_settingsController;
+    AccountController* m_accountController;
     LocalProxyController* m_localProxyController;
 
     ContainersModel* m_containersModel;

@@ -114,6 +114,32 @@ PageType {
 
                         text: qsTr("SSH key requirements: supported key types are ED25519 and RSA in PEM format. Paste the private key, including the BEGIN/END lines. If your key doesn’t work, generate a compatible one")
                     }
+
+                    ListItemType {
+                        Layout.fillWidth: true
+                        showSeparator: false
+
+                        text: qsTr("Synchronize settings on this VDS")
+                        subtitle: qsTr("Back up and sync custom servers across devices over SSH")
+
+                        onClicked: {
+                            vdsSyncSwitch.toggle()
+                            vdsSyncSwitch.toggled()
+                        }
+
+                        SwitchType {
+                            id: vdsSyncSwitch
+
+                            focusPolicy: Qt.NoFocus
+                            checked: AccountController.autoEnableVdsSync
+
+                            onToggled: {
+                                if (checked !== AccountController.autoEnableVdsSync) {
+                                    AccountController.autoEnableVdsSync = checked
+                                }
+                            }
+                        }
+                    }
                 }
 
                 ColumnLayout {

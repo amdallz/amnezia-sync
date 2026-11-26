@@ -68,6 +68,19 @@ PageType {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
 
+                text: qsTr("Account & Sync")
+                subtitle: AccountController.isLoggedIn ? AccountController.email : qsTr("Not logged in")
+                icon.source: "qrc:/images/controls/refresh-cw.svg"
+                trailingIconSource: "qrc:/images/controls/chevron-right.svg"
+
+                onClicked: PageController.goToPage(PageEnum.PageSettingsAccount)
+            }
+
+            ListItemType {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
                 text: qsTr("Connection")
                 icon.source: "qrc:/images/controls/radio.svg"
                 trailingIconSource: "qrc:/images/controls/chevron-right.svg"

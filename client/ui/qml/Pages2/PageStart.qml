@@ -214,6 +214,16 @@ PageType {
     }
 
     Connections {
+        target: AccountController
+
+        function onSyncFinished(success, message) {
+            if (success && !root.isTabBarShown && ServersUiController.getServersCount() > 0) {
+                PageController.goToPageHome()
+            }
+        }
+    }
+
+    Connections {
         target: SubscriptionUiController
 
         function onErrorOccurred(error) {

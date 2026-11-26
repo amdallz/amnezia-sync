@@ -16,6 +16,25 @@
 #include "leakdetector.h"
 #include "logger.h"
 
+#ifndef DNS_INTERFACE_SETTINGS_VERSION1
+#define DNS_INTERFACE_SETTINGS_VERSION1 1
+#define DNS_SETTING_IPV6 0x0001
+#define DNS_SETTING_NAMESERVER 0x0002
+#define DNS_SETTING_SEARCHLIST 0x0004
+typedef struct _DNS_INTERFACE_SETTINGS {
+  ULONG Version;
+  ULONG64 Flags;
+  PWSTR Domain;
+  PWSTR NameServer;
+  PWSTR SearchList;
+  ULONG RegistrationEnabled;
+  ULONG RegisterAdapterName;
+  ULONG EnableLLMNR;
+  ULONG QueryAdapterName;
+  PWSTR ProfileNameServer;
+} DNS_INTERFACE_SETTINGS;
+#endif
+
 constexpr uint32_t WINDOWS_NETSH_TIMEOUT_MSEC = 2000;
 
 namespace {

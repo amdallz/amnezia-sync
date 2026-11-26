@@ -518,6 +518,41 @@ class OpenSSLConan(ConanFile):
                 self._replace_runtime_in_file(os.path.join("Configurations", "10-main.conf"))
 
             self.run(f"{self._perl} ./Configure {args}", env="conanbuild")
+            if self.settings_build.os == "Windows" and not self._use_nmake:
+                with open("Makefile", "r", encoding="utf-8") as mf:
+                    mk_lines = mf.readlines()
+                new_lines = []
+                i = 0
+                rsp_idx = 0
+                while i < len(mk_lines):
+                    line = mk_lines[i]
+                    if line.startswith("\t$(CC) ") and line.rstrip().endswith("\\"):
+                        block = [line]
+                        j = i + 1
+                        while j < len(mk_lines) and block[-1].rstrip().endswith("\\"):
+                            block.append(mk_lines[j])
+                            j += 1
+                        joined = "".join(block)
+                        if len(joined) > 8000:
+                            rsp_idx += 1
+                            rsp_name = f"conan_link_{rsp_idx}.rsp"
+                            tokens = joined.replace("\\\n", " ").split()
+                            obj_tokens = [t for t in tokens if t.endswith((".o", ".a"))]
+                            non_obj = [t for t in tokens if not t.endswith((".o", ".a"))]
+                            with open(rsp_name, "w", encoding="utf-8") as rf:
+                                rf.write("\n".join(obj_tokens) + "\n")
+                            if "$(LIB_EX_LIBS)" in non_obj:
+                                idx = non_obj.index("$(LIB_EX_LIBS)")
+                                non_obj.insert(idx, f"@{rsp_name}")
+                            else:
+                                non_obj.append(f"@{rsp_name}")
+                            new_lines.append("\t" + " ".join(non_obj) + "\n")
+                            i = j
+                            continue
+                    new_lines.append(line)
+                    i += 1
+                with open("Makefile", "w", encoding="utf-8", newline="\n") as mf:
+                    mf.writelines(new_lines)
             if self._use_nmake:
                 # When `--prefix=/`, the scripts derive `\` without escaping, which
                 # causes issues on Windows

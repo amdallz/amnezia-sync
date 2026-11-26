@@ -91,6 +91,7 @@ namespace PageLoader
         PageProtocolXrayXPaddingBytesSettings,
 
         PageSettingsLanguage,
+        PageSettingsAccount,
 
         PageUpdate,
     };

@@ -115,6 +115,29 @@ public:
     bool isLocalProxyPortUserDefined() const;
     void setLocalProxyPortUserDefined(bool userDefined);
 
+    bool isAccountLoggedIn() const;
+    void setAccountLoggedIn(bool loggedIn);
+    QString accountEmail() const;
+    void setAccountEmail(const QString &email);
+    QString accountToken() const;
+    void setAccountToken(const QString &token);
+    QString accountServerUrl() const;
+    void setAccountServerUrl(const QString &url);
+    QString accountLastSyncTime() const;
+    void setAccountLastSyncTime(const QString &time);
+
+    QString accountRefreshToken() const;
+    void setAccountRefreshToken(const QString &token);
+
+    QString accountOAuthClientId() const;
+    void setAccountOAuthClientId(const QString &clientId);
+
+    QString accountOAuthClientSecret() const;
+    void setAccountOAuthClientSecret(const QString &clientSecret);
+
+    bool accountAutoEnableVdsSync() const;
+    void setAccountAutoEnableVdsSync(bool enabled);
+
 signals:
     void appLanguageChanged(QLocale locale);
     void allowedDnsServersChanged(const QStringList &servers);

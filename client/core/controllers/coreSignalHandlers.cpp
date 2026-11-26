@@ -31,6 +31,7 @@
 #include "core/controllers/appSplitTunnelingController.h"
 #include "core/controllers/selfhosted/usersController.h"
 #include "core/controllers/settingsController.h"
+#include "core/controllers/accountController.h"
 #include "core/controllers/selfhosted/installController.h"
 #include "core/controllers/selfhosted/exportController.h"
 #include "core/controllers/connectionController.h"
@@ -93,6 +94,7 @@ void CoreSignalHandlers::initAllHandlers()
     initNotificationHandler();
     initUpdateFoundHandler();
     initLocalProxyHandler();
+    initAccountSyncHandler();
 }
 
 void CoreSignalHandlers::initErrorMessagesHandler()
@@ -562,4 +564,45 @@ void CoreSignalHandlers::initLocalProxyHandler()
             &PageController::showNotificationMessage);
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, m_coreController->m_localProxyController,
             &LocalProxyController::disable);
+}
+
+void CoreSignalHandlers::initAccountSyncHandler()
+{
+    connect(m_coreController->m_accountController, &AccountController::settingsRestoredFromSync, this, [this]() {
+        m_coreController->m_serversUiController->updateModel();
+        emit m_coreController->m_settingsUiController->appLanguageChanged();
+        emit m_coreController->m_settingsUiController->amneziaDnsToggled(
+                m_coreController->m_settingsController->isAmneziaDnsEnabled());
+        emit m_coreController->m_settingsUiController->autoStartChanged();
+        emit m_coreController->m_settingsUiController->startMinimizedChanged();
+    });
+
+    connect(m_coreController->m_serversRepository, &SecureServersRepository::serverAdded, this,
+            [this](const QString &serverId) {
+                if (!m_coreController->m_accountController->isLoggedIn()
+                    && m_coreController->m_accountController->autoEnableVdsSync()) {
+                    auto cfg = m_coreController->m_serversRepository->selfHostedAdminConfig(serverId);
+                    if (cfg.has_value() && cfg->hasCredentials()) {
+                        m_coreController->m_accountController->configureVdsFromServer(cfg->credentials());
+                        return;
+                    }
+                }
+                m_coreController->m_accountController->sync(true);
+            });
+    connect(m_coreController->m_serversRepository, &SecureServersRepository::serverEdited, this,
+            [this](const QString &) {
+                m_coreController->m_accountController->sync(true);
+            });
+    connect(m_coreController->m_serversRepository, &SecureServersRepository::serverRemoved, this,
+            [this](const QString &, int) {
+                m_coreController->m_accountController->sync(true);
+            });
+    connect(m_coreController->m_accountController, &AccountController::vdsNeedsContainerScan, this,
+            [this](const QString &serverId) {
+                QTimer::singleShot(100, this, [this, serverId]() {
+                    if (m_coreController->m_installController->scanServerForInstalledContainers(serverId) == ErrorCode::NoError) {
+                        m_coreController->m_serversUiController->updateModel();
+                    }
+                });
+            });
 }

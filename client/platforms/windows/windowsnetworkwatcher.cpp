@@ -12,6 +12,12 @@
 #include "networkwatcherimpl.h"
 #include "platforms/windows/windowsutils.h"
 
+#ifdef __MINGW32__
+#ifndef wlan_notification_msm_connected
+#define wlan_notification_msm_connected 4
+#endif
+#endif
+
 #pragma comment(lib, "Wlanapi.lib")
 #pragma comment(lib, "windowsapp.lib")
 

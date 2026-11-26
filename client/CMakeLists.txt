@@ -194,9 +194,17 @@ if(WIN32)
         iphlpapi
         ws2_32
         gdi32
+        fwpuclnt
+        wlanapi
+        windowsapp
+        crypt32
     )
 
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
+    if(MSVC)
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
+    elseif(MINGW)
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -mwindows")
+    endif()
 endif()
 
 if(APPLE)
@@ -270,6 +278,12 @@ else()
     set(RUNTIME_DEPS_DIR ${CMAKE_INSTALL_BINDIR})
 endif()
 
+set(_CLIENT_RUNTIME_DIRS ${CONAN_RUNTIME_LIB_DIRS})
+if(MINGW)
+    get_filename_component(_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    list(APPEND _CLIENT_RUNTIME_DIRS "${_MINGW_BIN_DIR}")
+endif()
+
 install(RUNTIME_DEPENDENCY_SET client_deps
     PRE_EXCLUDE_REGEXES
         [[api-ms-win-.*]]
@@ -283,7 +297,7 @@ install(RUNTIME_DEPENDENCY_SET client_deps
         [[^.*[\\/]system32[\\/].*\.dll$]]
         [[^/lib.*]]
         [[^/usr/lib.*]]
-    DIRECTORIES ${CONAN_RUNTIME_LIB_DIRS}
+    DIRECTORIES ${_CLIENT_RUNTIME_DIRS}
     COMPONENT AmneziaVPN
     DESTINATION "${RUNTIME_DEPS_DIR}"
 )

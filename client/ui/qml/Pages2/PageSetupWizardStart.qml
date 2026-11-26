@@ -24,7 +24,7 @@ PageType {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.topMargin: 16 + PageController.safeAreaTopMargin
-        anchors.bottomMargin: 96 + PageController.safeAreaBottomMargin
+        anchors.bottomMargin: bottomButtons.implicitHeight + 32 + PageController.safeAreaBottomMargin
 
         Image {
             anchors.centerIn: parent
@@ -38,8 +38,8 @@ PageType {
         }
     }
 
-    ButtonType {
-        id: startButton
+    ColumnLayout {
+        id: bottomButtons
 
         anchors.left: parent.left
         anchors.right: parent.right
@@ -48,10 +48,32 @@ PageType {
         anchors.rightMargin: 16
         anchors.bottomMargin: 8 + PageController.safeAreaBottomMargin
 
-        text: qsTr("Let's get started")
+        spacing: 12
 
-        onClicked: {
-            PageController.goToPage(PageEnum.PageSetupWizardConfigSource)
+        ButtonType {
+            id: startButton
+
+            Layout.fillWidth: true
+
+            text: qsTr("Let's get started")
+
+            onClicked: {
+                PageController.goToPage(PageEnum.PageSetupWizardConfigSource)
+            }
+        }
+
+        ButtonType {
+            id: accountSyncButton
+
+            Layout.fillWidth: true
+
+            variant: ButtonType.Secondary
+            leftImageSource: "qrc:/images/controls/refresh-cw.svg"
+            text: qsTr("Sign in & Sync Account")
+
+            onClicked: {
+                PageController.goToPage(PageEnum.PageSettingsAccount)
+            }
         }
     }
 }

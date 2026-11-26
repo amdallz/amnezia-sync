@@ -163,6 +163,22 @@ PageType {
                 Layout.rightMargin: 16
                 Layout.leftMargin: 16
 
+                text: qsTr("Account & Sync")
+                subtitle: qsTr("Sign in to synchronize your custom servers and settings")
+
+                icon.source: "qrc:/images/controls/refresh-cw.svg"
+
+                enabled: !root.isRestoringBackup
+
+                onClicked: PageController.goToPage(PageEnum.PageSettingsAccount)
+            }
+
+            BasicCardType {
+                Layout.fillWidth: true
+                Layout.topMargin: 12
+                Layout.rightMargin: 16
+                Layout.leftMargin: 16
+
                 visible: PageController.isStartPageVisible()
 
                 text: qsTr("Restore from backup")

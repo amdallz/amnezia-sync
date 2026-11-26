@@ -179,6 +179,7 @@ void CoreController::initCoreControllers()
     m_importCoreController = new ImportController(m_serversRepository, m_appSettingsRepository, this);
     m_connectionController = new ConnectionController(m_serversRepository, m_appSettingsRepository, m_vpnConnection.get(), this);
     m_settingsController = new SettingsController(m_serversRepository, m_appSettingsRepository, this);
+    m_accountController = new AccountController(m_serversRepository, m_appSettingsRepository, m_settingsController, this);
     m_localProxyController = new LocalProxyController(m_serversRepository, m_appSettingsRepository, m_subscriptionController, this);
 }
 
@@ -212,6 +213,9 @@ void CoreController::initControllers()
 
     m_settingsUiController = new SettingsUiController(m_settingsController, m_serversController, this);
     setQmlContextProperty("SettingsController", m_settingsUiController);
+
+    m_accountUiController = new AccountUiController(m_accountController, this);
+    setQmlContextProperty("AccountController", m_accountUiController);
 
     m_localProxyUiController = new LocalProxyUiController(m_localProxyController, this);
     setQmlContextProperty("LocalProxyController", m_localProxyUiController);

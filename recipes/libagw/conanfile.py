@@ -114,8 +114,9 @@ class Libagw(ConanFile):
         env.define("CGO_LDFLAGS", " ".join(ldflags))
         go_ldflags = " ".join(filter(None, ["-s -w", goldflags]))
         with env.vars(self).apply():
+            out_arg = f'"{output}"' if self.settings_build.os == "Windows" else shlex.quote(output)
             self.run(f'go build -buildmode={buildmode} -ldflags="{go_ldflags}" '
-                     f'-o {shlex.quote(output)} ./archive')
+                     f'-o {out_arg} ./archive')
 
     def build(self):
         with chdir(self, self.source_folder):

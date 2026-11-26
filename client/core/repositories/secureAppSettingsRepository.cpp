@@ -586,3 +586,93 @@ void SecureAppSettingsRepository::setLocalProxyPortUserDefined(bool userDefined)
 {
     setValue("Conf/localProxyPortUserDefined", userDefined);
 }
+
+bool SecureAppSettingsRepository::isAccountLoggedIn() const
+{
+    return value("Account/isLoggedIn", false).toBool();
+}
+
+void SecureAppSettingsRepository::setAccountLoggedIn(bool loggedIn)
+{
+    setValue("Account/isLoggedIn", loggedIn);
+}
+
+QString SecureAppSettingsRepository::accountEmail() const
+{
+    return value("Account/email", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountEmail(const QString &email)
+{
+    setValue("Account/email", email);
+}
+
+QString SecureAppSettingsRepository::accountToken() const
+{
+    return value("Account/token", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountToken(const QString &token)
+{
+    setValue("Account/token", token);
+}
+
+QString SecureAppSettingsRepository::accountServerUrl() const
+{
+    return value("Account/serverUrl", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountServerUrl(const QString &url)
+{
+    setValue("Account/serverUrl", url);
+}
+
+QString SecureAppSettingsRepository::accountLastSyncTime() const
+{
+    return value("Account/lastSyncTime", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountLastSyncTime(const QString &time)
+{
+    setValue("Account/lastSyncTime", time);
+}
+
+QString SecureAppSettingsRepository::accountRefreshToken() const
+{
+    return value("Account/refreshToken", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountRefreshToken(const QString &token)
+{
+    setValue("Account/refreshToken", token);
+}
+
+QString SecureAppSettingsRepository::accountOAuthClientId() const
+{
+    return value("Account/oauthClientId", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountOAuthClientId(const QString &clientId)
+{
+    setValue("Account/oauthClientId", clientId);
+}
+
+QString SecureAppSettingsRepository::accountOAuthClientSecret() const
+{
+    return value("Account/oauthClientSecret", "").toString();
+}
+
+void SecureAppSettingsRepository::setAccountOAuthClientSecret(const QString &clientSecret)
+{
+    setValue("Account/oauthClientSecret", clientSecret);
+}
+
+bool SecureAppSettingsRepository::accountAutoEnableVdsSync() const
+{
+    return value("Account/autoEnableVdsSync", true).toBool();
+}
+
+void SecureAppSettingsRepository::setAccountAutoEnableVdsSync(bool enabled)
+{
+    setValue("Account/autoEnableVdsSync", enabled);
+}

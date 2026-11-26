@@ -74,10 +74,17 @@ class AwgAndroid(ConanFile):
                 'shasum -a 256 -c'
             )
         elif platform.system() == 'Windows':
+            cmakelists_path = os.path.join(self.source_folder, "tunnel", "tools", "CMakeLists.txt")
+            makefile_path = os.path.join(self.source_folder, "tunnel", "tools", "libwg-go", "Makefile")
+            for fpath in (cmakelists_path, makefile_path):
+                with open(fpath, "rb") as f:
+                    raw = f.read()
+                with open(fpath, "wb") as f:
+                    f.write(raw.replace(b"\r\n", b"\n"))
             # elf-cleaner uses sys/mman.h (POSIX only) and cannot be built on Windows;
             # skip it — DT_FLAGS_1 warnings only affect Android < 6.0
             replace_in_file(self,
-                os.path.join(self.source_folder, "tunnel", "tools", "CMakeLists.txt"),
+                cmakelists_path,
                 '# Strip unwanted ELF sections to prevent DT_FLAGS_1 warnings on old Android versions\n'
                 'file(GLOB ELF_CLEANER_SOURCES elf-cleaner/*.c elf-cleaner/*.cpp)\n'
                 'add_custom_target(elf-cleaner COMMENT "Building elf-cleaner" VERBATIM COMMAND cc\n'
@@ -94,7 +101,7 @@ class AwgAndroid(ConanFile):
             )
             # patch Makefile: skip Go download, use 'go' already in PATH from tool_requires
             replace_in_file(self,
-                os.path.join(self.source_folder, "tunnel", "tools", "libwg-go", "Makefile"),
+                makefile_path,
                 '$(DESTDIR)/libwg-go.so: export PATH := $(BUILDDIR)/go-$(GO_VERSION)/bin/:$(PATH)\n$(DESTDIR)/libwg-go.so: $(BUILDDIR)/go-$(GO_VERSION)/.prepared go.mod',
                 '$(DESTDIR)/libwg-go.so: go.mod',
             )

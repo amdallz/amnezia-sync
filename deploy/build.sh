@@ -67,8 +67,13 @@ done
 
 HOST=$(echo "$HOST" | tr '[:upper:]' '[:lower:]')
 TARGET=$(echo "$TARGET" | tr '[:upper:]' '[:lower:]')
+[[ "$HOST" == mingw* || "$HOST" == msys* || "$HOST" == cygwin* ]] && HOST="windows"
+[[ "$TARGET" == mingw* || "$TARGET" == msys* || "$TARGET" == cygwin* ]] && TARGET="windows"
 
-bases=(~/Qt /opt/Qt)
+[ -d "$SOURCE_PATH/.venv/Scripts" ] && export PATH="$SOURCE_PATH/.venv/Scripts:$PATH"
+[ -d "$SOURCE_PATH/.venv/bin" ] && export PATH="$SOURCE_PATH/.venv/bin:$PATH"
+
+bases=(~/Qt /opt/Qt /c/Qt)
 [ -n "${QT_INSTALL_DIR}" ] && bases=("${QT_INSTALL_DIR}/Qt" "${bases[@]}")
 
 # seek for Qt installation in bases folders
@@ -97,11 +102,31 @@ fi
 case "$HOST" in
     linux)  [[ "$HOST" != "$TARGET" ]] && [[ -n "${QT_ROOT_PATH}" ]] && : ${QT_HOST_PATH:="$QT_ROOT_PATH/gcc_64"} ;;
     darwin) [[ "$HOST" != "$TARGET" ]] && [[ -n "${QT_ROOT_PATH}" ]] && : ${QT_HOST_PATH:="$QT_ROOT_PATH/macos"} ;;
+    windows)
+        if [[ "$HOST" != "$TARGET" ]] && [[ -n "${QT_ROOT_PATH}" ]]; then
+            if [[ -d "$QT_ROOT_PATH/mingw_64" ]]; then
+                : ${QT_HOST_PATH:="$QT_ROOT_PATH/mingw_64"}
+            elif [[ -d "$QT_ROOT_PATH/msvc2022_64" ]]; then
+                : ${QT_HOST_PATH:="$QT_ROOT_PATH/msvc2022_64"}
+            fi
+        fi
+        ;;
     *) echo "Unsupported host \"$HOST\""; exit 1 ;;
 esac
 
 # add custom per-target options
 case "$TARGET" in
+    windows)
+        [ "$INSTALLERS" = "all" ] && INSTALLERS="IFW"
+        : ${CMAKE_GENERATOR:="Ninja"}
+        if [[ -d "$QT_ROOT_PATH/mingw_64" ]]; then
+            : ${CMAKE_PREFIX_PATH:="$QT_ROOT_PATH/mingw_64"}
+            export CC="gcc"
+            export CXX="g++"
+        elif [[ -d "$QT_ROOT_PATH/msvc2022_64" ]]; then
+            : ${CMAKE_PREFIX_PATH:="$QT_ROOT_PATH/msvc2022_64"}
+        fi
+        ;;
     linux)
         [ "$INSTALLERS" = "all" ] && INSTALLERS="IFW"
         : ${CMAKE_GENERATOR:="Unix Makefiles"}
@@ -172,10 +197,22 @@ fi
 if [[ "$TARGET" == "android" ]]; then
     bases=()
     case "$HOST" in
-        linux)  bases=(~/Android/sdk)         ;;
-        darwin) bases=(~/Library/Android/sdk) ;;
+        linux)   bases=(~/Android/sdk)         ;;
+        darwin)  bases=(~/Library/Android/sdk) ;;
+        windows)
+            if [[ -n "$LOCALAPPDATA" ]] && command -v cygpath >/dev/null 2>&1; then
+                bases+=("$(cygpath -u "$LOCALAPPDATA")/Android/Sdk")
+            fi
+            bases+=(~/AppData/Local/Android/Sdk)
+            ;;
     esac
-    [[ -n "$ANDROID_HOME" ]] && bases=("$ANDROID_HOME" "${bases[@]}")
+    if [[ -n "$ANDROID_HOME" ]]; then
+        if [[ "$HOST" == "windows" ]] && command -v cygpath >/dev/null 2>&1; then
+            bases=("$(cygpath -u "$ANDROID_HOME")" "${bases[@]}")
+        else
+            bases=("$ANDROID_HOME" "${bases[@]}")
+        fi
+    fi
 
     ndk_dirs=()
     for base in "${bases[@]}"; do
@@ -185,7 +222,45 @@ if [[ "$TARGET" == "android" ]]; then
     done
 
     : ${ANDROID_NDK_ROOT:=$(printf '%s\n' "${ndk_dirs[@]}" | awk -F'/' '{print $NF, $0}' | sort -V | tail -1 | awk '{print $2}')}
-    : ${ANDROID_SDK_ROOT:="$ANDROID_NDK_ROOT/../.."}
+    [[ -n "$ANDROID_NDK_ROOT" ]] && : ${ANDROID_SDK_ROOT:=$(cd "$ANDROID_NDK_ROOT/../.." && pwd)}
+fi
+
+if [[ "$HOST" == "windows" ]] && command -v cygpath >/dev/null 2>&1; then
+    if [[ -z "$JAVA_HOME" ]]; then
+        for jdk_dir in "/c/Program Files/Java"/jdk-*; do
+            [[ -d "$jdk_dir" ]] && JAVA_HOME="$jdk_dir"
+        done
+    fi
+    [[ -n "$JAVA_HOME" ]]             && JAVA_HOME="$(cygpath -m "$JAVA_HOME")" && export JAVA_HOME && export PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"
+    for mingw_dir in "$QT_ROOT_PATH"/../Tools/mingw*_64/bin; do
+        [[ -d "$mingw_dir" ]] && export PATH="$mingw_dir:$PATH"
+    done
+    [[ -n "$SOURCE_PATH" ]]          && SOURCE_PATH="$(cygpath -m "$SOURCE_PATH")"
+    [[ -n "$BUILD_PATH" ]]           && BUILD_PATH="$(cygpath -m "$BUILD_PATH")"
+    [[ -n "$CMAKE_PREFIX_PATH" ]]    && CMAKE_PREFIX_PATH="$(cygpath -m "$CMAKE_PREFIX_PATH")"
+    [[ -n "$CMAKE_TOOLCHAIN_FILE" ]] && CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$CMAKE_TOOLCHAIN_FILE")"
+    [[ -n "$QT_HOST_PATH" ]]         && QT_HOST_PATH="$(cygpath -m "$QT_HOST_PATH")"
+    [[ -n "$ANDROID_SDK_ROOT" ]]     && ANDROID_SDK_ROOT="$(cygpath -m "$ANDROID_SDK_ROOT")"
+    [[ -n "$ANDROID_NDK_ROOT" ]]     && ANDROID_NDK_ROOT="$(cygpath -m "$ANDROID_NDK_ROOT")"
+    export ANDROID_HOME="$ANDROID_SDK_ROOT"
+    export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+    export ANDROID_NDK_ROOT
+fi
+
+if [[ "$TARGET" == "android" ]] && [[ -z "$QT_ANDROID_KEYSTORE_PATH" ]]; then
+    local_ks="$HOME/.android/debug.keystore"
+    if [[ ! -f "$local_ks" ]] && command -v keytool >/dev/null 2>&1; then
+        mkdir -p "$(dirname "$local_ks")"
+        keytool -genkey -v -keystore "$local_ks" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+    fi
+    if [[ "$HOST" == "windows" ]] && command -v cygpath >/dev/null 2>&1; then
+        local_ks="$(cygpath -m "$local_ks")"
+    fi
+    if [[ -f "$local_ks" ]]; then
+        export QT_ANDROID_KEYSTORE_PATH="$local_ks"
+        export QT_ANDROID_KEYSTORE_STORE_PASS="android"
+        export QT_ANDROID_KEYSTORE_ALIAS="androiddebugkey"
+    fi
 fi
 
 : ${CMAKE_BUILD_TYPE:=Release}

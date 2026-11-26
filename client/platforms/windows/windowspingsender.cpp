@@ -51,13 +51,24 @@ constexpr auto reply_padding =
 // Disable Packing, so the compiler does not add padding in this struct between
 // different sized types.
 #pragma pack(push, 1)
-struct ICMP_ECHO_REPLY_BUFFER {
+template <size_t Pad>
+struct PingReplyBufferImpl {
   MZ_ICMP_ECHO_REPLY reply;
-  std::array<uint8_t, reply_padding> padding;
+  std::array<uint8_t, Pad> padding;
   quint16 payload;
   std::array<char8_t, ICMP_ERR_SIZE> icmp_error;
   IO_STATUS_BLOCK status;
 };
+
+template <>
+struct PingReplyBufferImpl<0> {
+  MZ_ICMP_ECHO_REPLY reply;
+  quint16 payload;
+  std::array<char8_t, ICMP_ERR_SIZE> icmp_error;
+  IO_STATUS_BLOCK status;
+};
+
+using ICMP_ECHO_REPLY_BUFFER = PingReplyBufferImpl<reply_padding>;
 #pragma pack(pop)
 
 // If the Size is not the MinimumReplyBufferSize, the compiler added
