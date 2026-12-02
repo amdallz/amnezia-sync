@@ -246,6 +246,7 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
 
   json.insert("excludedAddresses", jsExcludedAddresses);
 
+  json.insert("appSplitTunnelType", appSplitTunnelType);
   json.insert("vpnDisabledApps", splitTunnelApps);
 
   json.insert("allowedDnsServers", allowedDns);

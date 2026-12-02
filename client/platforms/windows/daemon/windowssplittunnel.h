@@ -6,6 +6,7 @@
 #define WINDOWSSPLITTUNNEL_H
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -47,6 +48,7 @@ class WindowsSplitTunnel final {
   // void excludeApps(const QStringList& paths);
   // Excludes an Application from the VPN
   bool excludeApps(const QStringList& appPaths);
+  bool excludeAppsExcept(const QStringList& allowedAppPaths, bool forceUpdate = false);
 
   // Fetches and Pushed needed info to move to engaged mode
   bool start(int inetAdapterIndex, int vpnAdapterIndex = 0);
@@ -82,7 +84,10 @@ class WindowsSplitTunnel final {
   DRIVER_STATE getState();
   QString stateString();
 
-  // Generates a Configuration for Each APP
+  QSet<QString> m_lastExcludedDevicePaths;
+
+  bool applyDosAppConfiguration(const QStringList& dosPaths);
+  std::vector<uint8_t> generateDosAppConfiguration(const QStringList& dosPaths);
   std::vector<uint8_t> generateAppConfiguration(const QStringList& appPaths);
   // Generates a Configuration which IP's are VPN and which network
   std::vector<std::byte> generateIPConfiguration(int inetAdapterIndex, int vpnAdapterIndex = 0);

@@ -61,6 +61,7 @@ public slots:
 
     void toggleAmneziaDns(bool enabled);
     void onDefaultServerChanged(const QString &defaultServerId);
+    void checkServersStatus();
     
     // Getters for properties
     QString getDefaultServerId() const;
@@ -142,6 +143,7 @@ private:
     
     QString m_processedServerId;
     int m_processedContainerIndex = -1;
+    quint64 m_statusCheckGeneration = 0;
 };
 
 #endif // SERVERSUICONTROLLER_H

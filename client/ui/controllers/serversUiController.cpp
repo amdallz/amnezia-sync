@@ -1,5 +1,13 @@
 #include "serversUiController.h"
 
+#include <QHostAddress>
+#include <QNetworkProxy>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrl>
+
 #include "core/utils/api/apiUtils.h"
 #include "core/utils/containerEnum.h"
 #include "core/utils/containers/containerUtils.h"
@@ -133,6 +141,160 @@ void ServersUiController::onDefaultServerChanged(const QString &defaultServerId)
     updateDefaultServerContainersModel();
 
     emit defaultServerIdChanged(defaultServerId);
+}
+
+void ServersUiController::checkServersStatus()
+{
+    const quint64 generation = ++m_statusCheckGeneration;
+
+    for (const ServerDescription &desc : m_orderedServerDescriptions) {
+        const QString serverId = desc.serverId;
+        if (serverId.isEmpty()) {
+            continue;
+        }
+
+        QString host = desc.hostName.trimmed();
+        const QMap<DockerContainer, ContainerConfig> containers =
+                m_serversController->getServerContainersMap(serverId);
+
+        if (host.isEmpty() && !desc.adEndpoint.isEmpty()) {
+            const QUrl endpointUrl(desc.adEndpoint);
+            if (!endpointUrl.host().isEmpty()) {
+                host = endpointUrl.host().trimmed();
+            }
+        }
+
+        QList<quint16> ports;
+        auto addPort = [&ports](quint16 port) {
+            if (port > 0 && !ports.contains(port) && ports.size() < 4) {
+                ports.append(port);
+            }
+        };
+
+        if (desc.selfHostedSshCredentials.port > 0) {
+            addPort(static_cast<quint16>(desc.selfHostedSshCredentials.port));
+        } else if (desc.hasWriteAccess || !desc.selfHostedSshCredentials.userName.isEmpty()) {
+            addPort(22);
+        }
+
+        auto inspectContainer = [&host, &addPort](const ContainerConfig &cfg) {
+            const Proto proto = cfg.getProtocolType();
+            const bool tcpLikely = proto == Proto::Xray
+                    || proto == Proto::Socks5Proxy
+                    || proto == Proto::MtProxy
+                    || proto == Proto::Telemt
+                    || proto == Proto::Sftp
+                    || cfg.protocolConfig.transportProto().compare(QStringLiteral("tcp"), Qt::CaseInsensitive) == 0;
+
+            if (tcpLikely) {
+                bool ok = false;
+                const uint parsedPort = cfg.protocolConfig.port().toUInt(&ok);
+                if (ok && parsedPort > 0 && parsedPort <= 65535) {
+                    addPort(static_cast<quint16>(parsedPort));
+                }
+            }
+
+            if (cfg.protocolConfig.hasClientConfig()) {
+                const QJsonObject clientJson = cfg.protocolConfig.getClientConfigJson();
+                if (host.isEmpty()) {
+                    const QString jsonHost = clientJson.value(amnezia::configKey::hostName).toString().trimmed();
+                    if (!jsonHost.isEmpty()) {
+                        host = jsonHost;
+                    }
+                }
+                if (tcpLikely) {
+                    const uint jsonPort = clientJson.value(amnezia::configKey::port).toVariant().toUInt();
+                    if (jsonPort > 0 && jsonPort <= 65535) {
+                        addPort(static_cast<quint16>(jsonPort));
+                    }
+                }
+            }
+        };
+
+        if (desc.defaultContainer != DockerContainer::None && containers.contains(desc.defaultContainer)) {
+            inspectContainer(containers.value(desc.defaultContainer));
+        }
+        for (auto it = containers.cbegin(); it != containers.cend(); ++it) {
+            if (it.key() != desc.defaultContainer) {
+                inspectContainer(it.value());
+            }
+        }
+
+        if (host.isEmpty()) {
+            m_serversModel->setServerStatus(serverId, ServersModel::StatusOffline);
+            continue;
+        }
+
+        if (QHostAddress(host).isNull()) {
+            const qsizetype colonIndex = host.lastIndexOf(':');
+            if (colonIndex > 0 && host.indexOf(':') == colonIndex) {
+                bool portOk = false;
+                const uint parsedPort = host.mid(colonIndex + 1).toUInt(&portOk);
+                if (portOk && parsedPort > 0 && parsedPort <= 65535) {
+                    addPort(static_cast<quint16>(parsedPort));
+                    host = host.left(colonIndex).trimmed();
+                }
+            }
+        }
+
+        if (ports.isEmpty()) {
+            addPort(443);
+            addPort(22);
+            addPort(80);
+        }
+
+        m_serversModel->setServerStatus(serverId, ServersModel::StatusChecking);
+
+        auto settled = QSharedPointer<bool>::create(false);
+        auto remaining = QSharedPointer<int>::create(ports.size());
+        auto sockets = QSharedPointer<QList<QPointer<QTcpSocket>>>::create();
+        QPointer<QTimer> timeoutTimer = new QTimer(this);
+        timeoutTimer->setSingleShot(true);
+
+        auto finishProbe = [this, generation, serverId, settled, sockets, timeoutTimer](bool online) {
+            if (*settled) {
+                return;
+            }
+            *settled = true;
+
+            if (timeoutTimer) {
+                timeoutTimer->stop();
+                timeoutTimer->deleteLater();
+            }
+            for (const QPointer<QTcpSocket> &sock : *sockets) {
+                if (sock) {
+                    sock->disconnect();
+                    sock->abort();
+                    sock->deleteLater();
+                }
+            }
+            if (m_statusCheckGeneration == generation) {
+                m_serversModel->setServerStatus(serverId, online ? ServersModel::StatusOnline : ServersModel::StatusOffline);
+            }
+        };
+
+        connect(timeoutTimer, &QTimer::timeout, this, [finishProbe]() {
+            finishProbe(false);
+        });
+        timeoutTimer->start(2500);
+
+        for (quint16 port : ports) {
+            QPointer<QTcpSocket> socket = new QTcpSocket(this);
+            socket->setProxy(QNetworkProxy::NoProxy);
+            sockets->append(socket);
+
+            connect(socket, &QTcpSocket::connected, this, [finishProbe]() {
+                finishProbe(true);
+            });
+            connect(socket, &QTcpSocket::errorOccurred, this, [remaining, finishProbe](QAbstractSocket::SocketError) {
+                if (--(*remaining) <= 0) {
+                    finishProbe(false);
+                }
+            });
+
+            socket->connectToHost(host, port);
+        }
+    }
 }
 
 void ServersUiController::updateModel()

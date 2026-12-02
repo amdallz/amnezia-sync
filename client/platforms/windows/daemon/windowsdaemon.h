@@ -6,6 +6,8 @@
 #define WINDOWSDAEMON_H
 
 #include <qpointer.h>
+#include <QStringList>
+#include <QTimer>
 
 #include "daemon/daemon.h"
 #include "dnsutilswindows.h"
@@ -33,6 +35,8 @@ class WindowsDaemon final : public Daemon {
 
  private:
   void monitorBackendFailure();
+  void stopSplitTunnel();
+  bool applySplitTunnelRules(const InterfaceConfig& config, int vpnAdapterIndex = 0);
 
  private:
   enum State {
@@ -41,6 +45,9 @@ class WindowsDaemon final : public Daemon {
   };
 
   int m_inetAdapterIndex = -1;
+  QTimer m_forwardSplitTunnelTimer;
+  QStringList m_forwardOnlyApps;
+  bool m_forwardOnlyActive = false;
 
   std::unique_ptr<WireguardUtilsWindows> m_wgutils;
   DnsUtilsWindows* m_dnsutils = nullptr;

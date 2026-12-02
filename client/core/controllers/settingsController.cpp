@@ -146,11 +146,10 @@ ErrorCode SettingsController::restoreAppConfigFromData(const QByteArray &data)
     int appSplitTunnelingRouteMode = newConfigData.value("Conf/appsRouteMode").toInt();
     bool appSplittunnelingEnabled =
             newConfigData.value("Conf/appsSplitTunnelingEnabled").toVariant().toString().toLower() == "true";
+    if (appSplitTunnelingRouteMode == static_cast<int>(AppsRouteMode::VpnAllApps)) {
+        appSplitTunnelingRouteMode = static_cast<int>(AppsRouteMode::VpnOnlyForwardApps);
+    }
     emit appSplitTunnelingRouteModeChanged(static_cast<AppsRouteMode>(appSplitTunnelingRouteMode));
-
-    #if defined(Q_OS_WINDOWS)
-        emit appSplitTunnelingRouteModeChanged(AppsRouteMode::VpnAllExceptApps);
-    #endif
 
     if (newConfigData.contains("AppPlatform")) {
             if (newConfigData.value("AppPlatform").toString() != getPlatform()) {
@@ -191,7 +190,7 @@ void SettingsController::clearSettings()
     emit siteSplitTunnelingRouteModeChanged(RouteMode::VpnOnlyForwardSites);
     emit siteSplitTunnelingToggled(false);
 
-    emit appSplitTunnelingRouteModeChanged(AppsRouteMode::VpnAllExceptApps);
+    emit appSplitTunnelingRouteModeChanged(AppsRouteMode::VpnOnlyForwardApps);
     emit appSplitTunnelingToggled(false);
 
     toggleAutoStart(false);

@@ -296,6 +296,8 @@ PageType {
         grabberTopMargin: 16
         expandedHeight: Qt.platform.os !== "ios" ? root.height * 0.9 : screen.height * 0.77
 
+        onOpened: ServersUiController.checkServersStatus()
+
         Item {
             anchors.fill: parent
 

@@ -219,7 +219,7 @@ namespace {
 
 AppsRouteMode SecureAppSettingsRepository::appsRouteMode() const
 {
-    return static_cast<AppsRouteMode>(value("Conf/appsRouteMode", 0).toInt());
+    return static_cast<AppsRouteMode>(value("Conf/appsRouteMode", static_cast<int>(AppsRouteMode::VpnOnlyForwardApps)).toInt());
 }
 
 void SecureAppSettingsRepository::setAppsRouteMode(AppsRouteMode mode)

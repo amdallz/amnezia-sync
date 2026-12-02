@@ -11,8 +11,32 @@ RadioItemType {
     id: root
 
     property bool showWarning: false
+    property int onlineStatus: 0
 
     signal settingsRequested()
+
+    StatusBadgeType {
+        visible: root.onlineStatus !== 0
+        dot: true
+        variant: {
+            if (root.onlineStatus === 2) {
+                return StatusBadgeType.Success
+            }
+            if (root.onlineStatus === 3) {
+                return StatusBadgeType.Destructive
+            }
+            return StatusBadgeType.Neutral
+        }
+        text: {
+            if (root.onlineStatus === 2) {
+                return qsTr("Online")
+            }
+            if (root.onlineStatus === 3) {
+                return qsTr("Offline")
+            }
+            return qsTr("Checking...")
+        }
+    }
 
     Item {
         Layout.preferredWidth: 48

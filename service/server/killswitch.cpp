@@ -147,6 +147,10 @@ bool KillSwitch::disableKillSwitch() {
 #endif
 
 #ifdef Q_OS_WIN
+    if (WindowsDaemon::instance()) {
+        InterfaceConfig emptyConfig;
+        WindowsDaemon::instance()->activateSplitTunnel(emptyConfig, 0);
+    }
     if (isStrictKillSwitchEnabled()) {
         return disableAllTraffic();
     }
@@ -272,6 +276,7 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
         }
     }
 
+    config.m_appSplitTunnelType = configStr.value(amnezia::configKey::appSplitTunnelType).toInt();
     for (const QJsonValue &i : configStr.value(amnezia::configKey::splitTunnelApps).toArray()) {
         if (!i.isString()) {
             break;

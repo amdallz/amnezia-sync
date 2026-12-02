@@ -81,6 +81,8 @@ QVariant ServersModel::data(const QModelIndex &index, int role) const
         return row.isSubscriptionExpired;
     case IsSubscriptionExpiringSoonRole:
         return row.isSubscriptionExpiringSoon;
+    case ServerStatusRole:
+        return m_serverStatuses.value(row.serverId, StatusUnknown);
     }
 
     return QVariant();
@@ -120,6 +122,23 @@ void ServersModel::setDefaultServerId(const QString &serverId)
     }
 }
 
+void ServersModel::setServerStatus(const QString &serverId, int status)
+{
+    if (serverId.isEmpty()) {
+        return;
+    }
+
+    if (m_serverStatuses.value(serverId, StatusUnknown) == status) {
+        return;
+    }
+
+    m_serverStatuses.insert(serverId, status);
+    const int row = rowForServerId(m_descriptions, serverId);
+    if (row >= 0 && row < m_descriptions.size()) {
+        emit dataChanged(this->index(row), this->index(row), { ServerStatusRole });
+    }
+}
+
 QHash<int, QByteArray> ServersModel::roleNames() const
 {
     QHash<int, QByteArray> roles;
@@ -141,6 +160,7 @@ QHash<int, QByteArray> ServersModel::roleNames() const
     roles[IsServerFromGatewayApiRole] = "isServerFromGatewayApi";
     roles[IsSubscriptionExpiredRole] = "isSubscriptionExpired";
     roles[IsSubscriptionExpiringSoonRole] = "isSubscriptionExpiringSoon";
+    roles[ServerStatusRole] = "serverStatus";
 
     return roles;
 }

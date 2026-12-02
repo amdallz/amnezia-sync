@@ -30,7 +30,16 @@ public:
         IsServerFromGatewayApiRole,
         IsSubscriptionExpiredRole,
         IsSubscriptionExpiringSoonRole,
+        ServerStatusRole,
     };
+
+    enum ServerStatus {
+        StatusUnknown = 0,
+        StatusChecking = 1,
+        StatusOnline = 2,
+        StatusOffline = 3,
+    };
+    Q_ENUM(ServerStatus)
 
     ServersModel(QObject *parent = nullptr);
 
@@ -42,6 +51,7 @@ public slots:
     void updateModel(const QVector<amnezia::ServerDescription> &descriptions,
                      const QString &defaultServerId);
     void setDefaultServerId(const QString &serverId);
+    void setServerStatus(const QString &serverId, int status);
 
 protected:
     QHash<int, QByteArray> roleNames() const override;
@@ -50,6 +60,7 @@ private:
     ServerCredentials serverCredentials(int index) const;
 
     QVector<amnezia::ServerDescription> m_descriptions;
+    QHash<QString, int> m_serverStatuses;
 
     QString m_defaultServerId;
 };

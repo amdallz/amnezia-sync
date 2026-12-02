@@ -290,7 +290,7 @@ WindowsSplitTunnel::~WindowsSplitTunnel() {
   uninstallDriver();
 }
 
-bool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {
+bool WindowsSplitTunnel::applyDosAppConfiguration(const QStringList& dosPaths) {
   auto state = getState();
   if (state != STATE_READY && state != STATE_RUNNING) {
     logger.warning() << "Driver is not in the right State to set Rules"
@@ -299,7 +299,7 @@ bool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {
   }
 
   logger.debug() << "Pushing new Ruleset for Split-Tunnel " << state;
-  auto config = generateAppConfiguration(appPaths);
+  auto config = generateDosAppConfiguration(dosPaths);
   if (config.empty()) {
     logger.error() << "No valid split-tunnel application rules generated";
     return false;
@@ -316,6 +316,113 @@ bool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {
     return false;
   }
   logger.debug() << "New Configuration applied: " << stateString();
+  return true;
+}
+
+bool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {
+  QStringList dosPaths;
+  for (auto const& path : appPaths) {
+    const QString normalizedPath = normalizeExecutablePath(path);
+    auto dosPath = convertPath(normalizedPath);
+    if (dosPath.isEmpty()) {
+      logger.error() << "Rejecting split-tunnel app path with empty device "
+                        "conversion:"
+                     << normalizedPath;
+      continue;
+    }
+    dosPaths.append(dosPath);
+  }
+  if (dosPaths.isEmpty()) {
+    logger.error() << "No valid split-tunnel application rules generated";
+    return false;
+  }
+  return applyDosAppConfiguration(dosPaths);
+}
+
+bool WindowsSplitTunnel::excludeAppsExcept(const QStringList& allowedAppPaths,
+                                           bool forceUpdate) {
+  QSet<QString> allowedDevicePaths;
+  QSet<QString> allowedBasenames;
+  for (const QString& rawPath : allowedAppPaths) {
+    const QString normalized = normalizeExecutablePath(rawPath);
+    if (normalized.isEmpty()) {
+      continue;
+    }
+    if (normalized.contains(':')) {
+      const QString dosPath = convertPath(normalized).toLower();
+      if (!dosPath.isEmpty()) {
+        allowedDevicePaths.insert(dosPath);
+      }
+    } else {
+      allowedBasenames.insert(QFileInfo(normalized).fileName().toLower());
+    }
+  }
+
+  const QString systemRoot = qEnvironmentVariable("SystemRoot", "C:\\Windows");
+  const QString svchostDos = convertPath(systemRoot + "\\System32\\svchost.exe").toLower();
+  if (!svchostDos.isEmpty()) {
+    allowedDevicePaths.insert(svchostDos);
+  }
+
+  HANDLE snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshotHandle == INVALID_HANDLE_VALUE) {
+    WindowsUtils::windowsLog("Creating Process snapshot failed");
+    return false;
+  }
+  auto cleanup = qScopeGuard([&] { CloseHandle(snapshotHandle); });
+
+  PROCESSENTRY32W currentProcess;
+  currentProcess.dwSize = sizeof(PROCESSENTRY32W);
+  if (FALSE == Process32FirstW(snapshotHandle, &currentProcess)) {
+    return false;
+  }
+
+  QSet<QString> nextExcludedLower;
+  QStringList dosPaths;
+  do {
+    HANDLE processHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                       currentProcess.th32ProcessID);
+    if (processHandle == nullptr) {
+      continue;
+    }
+    ProcessInfo info = getProcessInfo(processHandle, currentProcess);
+    CloseHandle(processHandle);
+
+    if (info.DevicePath.empty()) {
+      continue;
+    }
+    const QString devicePath = QString::fromStdWString(info.DevicePath).trimmed();
+    if (!devicePath.startsWith("\\Device\\", Qt::CaseInsensitive)) {
+      continue;
+    }
+    const QString lowerDevicePath = devicePath.toLower();
+    if (allowedDevicePaths.contains(lowerDevicePath)) {
+      continue;
+    }
+    const qsizetype slashIdx = lowerDevicePath.lastIndexOf('\\');
+    const QString baseName = slashIdx >= 0 ? lowerDevicePath.mid(slashIdx + 1) : lowerDevicePath;
+    if (allowedBasenames.contains(baseName)) {
+      continue;
+    }
+    if (!nextExcludedLower.contains(lowerDevicePath)) {
+      nextExcludedLower.insert(lowerDevicePath);
+      dosPaths.append(devicePath);
+    }
+  } while (FALSE != Process32NextW(snapshotHandle, &currentProcess));
+
+  if (!forceUpdate && nextExcludedLower == m_lastExcludedDevicePaths) {
+    return true;
+  }
+
+  if (dosPaths.isEmpty()) {
+    m_lastExcludedDevicePaths.clear();
+    return true;
+  }
+
+  if (!applyDosAppConfiguration(dosPaths)) {
+    return false;
+  }
+  m_lastExcludedDevicePaths = nextExcludedLower;
   return true;
 }
 
@@ -379,6 +486,7 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex) {
 }
 
 void WindowsSplitTunnel::stop() {
+  m_lastExcludedDevicePaths.clear();
   DWORD bytesReturned;
   auto ok = DeviceIoControl(m_driver, IOCTL_CLEAR_CONFIGURATION, nullptr, 0,
                             nullptr, 0, &bytesReturned, nullptr);
@@ -425,25 +533,14 @@ WindowsSplitTunnel::DRIVER_STATE WindowsSplitTunnel::getState() {
   return getState(m_driver);
 }
 
-std::vector<uint8_t> WindowsSplitTunnel::generateAppConfiguration(
-    const QStringList& appPaths) {
-  // Step 1: Calculate how much size the buffer will need
-  size_t cummulated_string_size = 0;
-  QStringList dosPaths;
-  for (auto const& path : appPaths) {
-    const QString normalizedPath = normalizeExecutablePath(path);
-    auto dosPath = convertPath(normalizedPath);
-    if (dosPath.isEmpty()) {
-      logger.error() << "Rejecting split-tunnel app path with empty device "
-                        "conversion:"
-                     << normalizedPath;
-      continue;
-    }
-    dosPaths.append(dosPath);
-    cummulated_string_size += dosPath.toStdWString().size() * sizeof(wchar_t);
-  }
+std::vector<uint8_t> WindowsSplitTunnel::generateDosAppConfiguration(
+    const QStringList& dosPaths) {
   if (dosPaths.isEmpty()) {
     return {};
+  }
+  size_t cummulated_string_size = 0;
+  for (const QString& dosPath : dosPaths) {
+    cummulated_string_size += dosPath.toStdWString().size() * sizeof(wchar_t);
   }
   size_t bufferSize = sizeof(CONFIGURATION_HEADER) +
                       (sizeof(CONFIGURATION_ENTRY) * dosPaths.size()) +
@@ -477,6 +574,23 @@ std::vector<uint8_t> WindowsSplitTunnel::generateAppConfiguration(
   header->TotalLength = bufferSize;
 
   return outBuffer;
+}
+
+std::vector<uint8_t> WindowsSplitTunnel::generateAppConfiguration(
+    const QStringList& appPaths) {
+  QStringList dosPaths;
+  for (auto const& path : appPaths) {
+    const QString normalizedPath = normalizeExecutablePath(path);
+    auto dosPath = convertPath(normalizedPath);
+    if (dosPath.isEmpty()) {
+      logger.error() << "Rejecting split-tunnel app path with empty device "
+                        "conversion:"
+                     << normalizedPath;
+      continue;
+    }
+    dosPaths.append(dosPath);
+  }
+  return generateDosAppConfiguration(dosPaths);
 }
 
 std::vector<std::byte> WindowsSplitTunnel::generateIPConfiguration(

@@ -4,10 +4,13 @@ AppSplitTunnelingController::AppSplitTunnelingController(SecureAppSettingsReposi
     : m_appSettingsRepository(appSettingsRepository)
 {
     m_currentRouteMode = m_appSettingsRepository->appsRouteMode();
-    if (m_currentRouteMode == AppsRouteMode::VpnAllApps) { // for old split tunneling configs
-        m_currentRouteMode = AppsRouteMode::VpnAllExceptApps;
+    if (m_currentRouteMode == AppsRouteMode::VpnAllApps
+        || (m_currentRouteMode == AppsRouteMode::VpnAllExceptApps
+            && m_appSettingsRepository->vpnApps(AppsRouteMode::VpnAllExceptApps).isEmpty()
+            && !m_appSettingsRepository->isAppsSplitTunnelingEnabled())) {
+        m_currentRouteMode = AppsRouteMode::VpnOnlyForwardApps;
         m_apps = m_appSettingsRepository->vpnApps(m_currentRouteMode);
-        m_appSettingsRepository->setAppsRouteMode(AppsRouteMode::VpnAllExceptApps);
+        m_appSettingsRepository->setAppsRouteMode(AppsRouteMode::VpnOnlyForwardApps);
     } else {
         m_apps = m_appSettingsRepository->vpnApps(m_currentRouteMode);
     }

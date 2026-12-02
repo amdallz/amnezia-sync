@@ -54,6 +54,7 @@ ListViewType {
                        ? (isSubscriptionExpired ? AmneziaStyle.color.statusDestructive : AmneziaStyle.color.statusWarning)
                        : AmneziaStyle.color.textTertiary
         showWarning: ServersUiController.serverHasOutdatedAwgContainer(serverId)
+        onlineStatus: serverStatus
         showSeparator: index < root.count - 1
 
         checked: serverId === ServersUiController.defaultServerId
