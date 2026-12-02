@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include "version.h"
@@ -30,6 +31,39 @@ void Migrations::doMigrations()
     if (currentMajor == 3) {
         migrateV3();
     }
+    migrateWindowsSettings();
+}
+
+void Migrations::migrateWindowsSettings()
+{
+#ifdef Q_OS_WIN
+    QSettings targetSettings(QStringLiteral("AmneziaVPN.ORG"), QStringLiteral("Amnezia sync"));
+    const bool targetHasServers = targetSettings.contains(QStringLiteral("Servers/serversList"))
+            && !targetSettings.value(QStringLiteral("Servers/serversList")).toByteArray().isEmpty();
+    if (targetHasServers) {
+        return;
+    }
+
+    QSettings legacySettings(QStringLiteral("AmneziaVPN.ORG"), QStringLiteral("AmneziaVPN"));
+    const QStringList legacyKeys = legacySettings.allKeys();
+    if (legacyKeys.isEmpty()) {
+        return;
+    }
+
+    const bool keepLegacyRouteMode = legacySettings.value(QStringLiteral("Conf/appsSplitTunnelingEnabled"), false).toBool();
+    for (const QString &key : legacyKeys) {
+        if (key == QStringLiteral("Conf/appsRouteMode") && !keepLegacyRouteMode) {
+            continue;
+        }
+        if (!targetSettings.contains(key)
+            || key == QStringLiteral("Servers/serversList")
+            || key == QStringLiteral("Servers/defaultServerIndex")
+            || key == QStringLiteral("Conf/encrypted")) {
+            targetSettings.setValue(key, legacySettings.value(key));
+        }
+    }
+    targetSettings.sync();
+#endif
 }
 
 void Migrations::migrateV3()

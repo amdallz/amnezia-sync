@@ -13,6 +13,7 @@ public:
 
 private:
     void migrateV3();
+    void migrateWindowsSettings();
 
 private:
     int currentMajor = 0;

@@ -71,6 +71,8 @@ private:
     QStringList m_improvements;
     QStringList m_bugFixes;
     QString m_downloadBaseUrl;
+    QString m_downloadAssetUrl;
+    QString m_downloadedFilePath;
     QString m_releasePageUrl;
 
     UpdateState::State m_updateState = UpdateState::State::Idle;
