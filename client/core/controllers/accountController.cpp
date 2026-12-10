@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMetaObject>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
@@ -19,6 +20,7 @@
 
 #include "core/controllers/settingsController.h"
 #include "core/models/selfhosted/selfHostedAdminServerConfig.h"
+#include "core/models/selfhosted/selfHostedUserServerConfig.h"
 #include "core/repositories/secureAppSettingsRepository.h"
 #include "core/repositories/secureServersRepository.h"
 #include "core/utils/errorCodes.h"
@@ -174,6 +176,20 @@ QByteArray generateRandomBase64Url(int byteCount)
         }
     }
     return raw.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+}
+
+bool isTcpHostReachable(const amnezia::ServerCredentials &creds, int timeoutMs = 2000)
+{
+    if (!creds.isValid()) {
+        return false;
+    }
+    QTcpSocket sock;
+    sock.setProxy(QNetworkProxy::NoProxy);
+    const quint16 port = static_cast<quint16>(creds.port > 0 ? creds.port : 22);
+    sock.connectToHost(creds.hostName, port);
+    const bool connected = sock.waitForConnected(timeoutMs);
+    sock.abort();
+    return connected;
 }
 }
 
@@ -567,6 +583,34 @@ QString AccountController::ensureVdsServerInRepository(const ServerCredentials &
         }
     }
 
+    for (const QString &serverId : m_serversRepository->orderedServerIds()) {
+        auto userCfg = m_serversRepository->selfHostedUserConfig(serverId);
+        if (!userCfg.has_value()) {
+            continue;
+        }
+        if (userCfg->hostName == credentials.hostName) {
+            SelfHostedAdminServerConfig upgraded;
+            upgraded.hostName = userCfg->hostName;
+            upgraded.userName = credentials.userName;
+            upgraded.password = credentials.secretData;
+            upgraded.port = targetPort;
+            upgraded.description = !serverName.isEmpty() ? serverName : userCfg->description;
+            upgraded.displayName = !serverName.isEmpty() ? serverName : userCfg->displayName;
+            upgraded.containers = userCfg->containers;
+            upgraded.defaultContainer = userCfg->defaultContainer;
+            upgraded.dns1 = userCfg->dns1;
+            upgraded.dns2 = userCfg->dns2;
+
+            m_isRestoring = true;
+            m_serversRepository->editServer(serverId, upgraded.toJson(), serverConfigUtils::ConfigType::SelfHostedAdmin);
+            m_isRestoring = false;
+
+            emit configuredVdsChanged();
+            emit settingsRestoredFromSync();
+            return serverId;
+        }
+    }
+
     SelfHostedAdminServerConfig serverConfig;
     serverConfig.hostName = credentials.hostName;
     serverConfig.userName = credentials.userName;
@@ -591,29 +635,37 @@ QString AccountController::ensureVdsServerInRepository(const ServerCredentials &
 QList<ServerCredentials> AccountController::collectAllVdsCredentials(const ServerCredentials &primary) const
 {
     QList<ServerCredentials> list;
-    if (primary.isValid()) {
-        list.append(primary);
-    }
+    auto appendUnique = [&list](const ServerCredentials &c) {
+        if (!c.isValid()) {
+            return;
+        }
+        const int cPort = c.port > 0 ? c.port : 22;
+        for (const ServerCredentials &existing : list) {
+            const int ePort = existing.port > 0 ? existing.port : 22;
+            if (existing.hostName == c.hostName && ePort == cPort) {
+                return;
+            }
+        }
+        list.append(c);
+    };
+
+    appendUnique(primary);
     if (!m_serversRepository) {
         return list;
     }
+
+    const QString defaultServerId = m_serversRepository->defaultServerId();
+    if (!defaultServerId.isEmpty()) {
+        auto defCfg = m_serversRepository->selfHostedAdminConfig(defaultServerId);
+        if (defCfg.has_value() && defCfg->hasCredentials()) {
+            appendUnique(defCfg->credentials());
+        }
+    }
+
     for (const QString &serverId : m_serversRepository->orderedServerIds()) {
         auto cfg = m_serversRepository->selfHostedAdminConfig(serverId);
-        if (!cfg.has_value() || !cfg->hasCredentials()) {
-            continue;
-        }
-        ServerCredentials c = cfg->credentials();
-        int cPort = c.port > 0 ? c.port : 22;
-        bool duplicate = false;
-        for (const ServerCredentials &existing : list) {
-            int ePort = existing.port > 0 ? existing.port : 22;
-            if (existing.hostName == c.hostName && ePort == cPort) {
-                duplicate = true;
-                break;
-            }
-        }
-        if (!duplicate) {
-            list.append(c);
+        if (cfg.has_value() && cfg->hasCredentials()) {
+            appendUnique(cfg->credentials());
         }
     }
     return list;
@@ -642,6 +694,14 @@ void AccountController::connectConfiguredVds()
 {
     if (!m_serversRepository) {
         return;
+    }
+    const QString defaultServerId = m_serversRepository->defaultServerId();
+    if (!defaultServerId.isEmpty()) {
+        auto defCfg = m_serversRepository->selfHostedAdminConfig(defaultServerId);
+        if (defCfg.has_value() && defCfg->hasCredentials()) {
+            configureVdsFromServer(defCfg->credentials());
+            return;
+        }
     }
     for (const QString &serverId : m_serversRepository->orderedServerIds()) {
         auto cfg = m_serversRepository->selfHostedAdminConfig(serverId);
@@ -1029,7 +1089,8 @@ void AccountController::sync(bool pushLocalState)
 void AccountController::syncVds(bool pushLocalState)
 {
     ServerCredentials creds = parseStoredVdsUrl(m_serverUrl, m_email, m_token);
-    if (!creds.isValid()) {
+    QList<ServerCredentials> allVds = collectAllVdsCredentials(creds);
+    if (allVds.isEmpty()) {
         QString errMsg = tr("Invalid VDS sync credentials");
         setStatusMessage(errMsg);
         emit syncFinished(false, errMsg);
@@ -1037,89 +1098,125 @@ void AccountController::syncVds(bool pushLocalState)
     }
 
     setSyncing(true);
-    setStatusMessage(tr("Synchronizing with VDS %1...").arg(creds.hostName));
+    const QString initialHost = creds.isValid() ? creds.hostName : allVds.first().hostName;
+    setStatusMessage(tr("Synchronizing with VDS %1...").arg(initialHost));
 
     QByteArray localBackup = m_settingsController->backupAppConfig();
-    QList<ServerCredentials> allVds = collectAllVdsCredentials(creds);
     QPointer<AccountController> self(this);
 
     auto future = QtConcurrent::run([self, creds, allVds, localBackup, pushLocalState]() {
-        SshSession ssh;
+        const QList<bool> reachability = QtConcurrent::blockingMapped(allVds, [](const ServerCredentials &c) {
+            return isTcpHostReachable(c, 2000);
+        });
+
+        QList<ServerCredentials> candidates;
+        for (int i = 0; i < allVds.size(); ++i) {
+            if (reachability.at(i)) {
+                candidates.append(allVds.at(i));
+            }
+        }
+        if (candidates.isEmpty()) {
+            candidates = allVds;
+        }
+
+        ServerCredentials activeCreds;
         QByteArray remoteRaw;
-        ErrorCode err = ErrorCode::NoError;
+        QByteArray finalConfig;
+        bool applyLocally = false;
+        ErrorCode lastErr = ErrorCode::InternalError;
+        bool syncedPrimary = false;
+        QList<ServerCredentials> remainingServers;
 
-        if (!pushLocalState) {
-            QString stdOut;
-            err = ssh.runScript(
-                    creds,
-                    QStringLiteral("sh -c 'if [ -f \"$HOME/.amnezia/sync.json\" ]; then base64 \"$HOME/.amnezia/sync.json\"; fi'"),
-                    [&stdOut](const QString &data, libssh::Client &) {
-                        stdOut += data;
-                        return ErrorCode::NoError;
-                    });
-            if (err != ErrorCode::NoError) {
-                if (self) {
-                    QMetaObject::invokeMethod(self.data(), [self, err]() {
-                        if (!self) {
-                            return;
-                        }
-                        QString errMsg = errorString(err);
-                        if (errMsg.isEmpty()) {
-                            errMsg = tr("Failed to read sync file from VDS");
-                        }
-                        self->setSyncing(false);
-                        self->setStatusMessage(errMsg);
-                        emit self->syncFinished(false, errMsg);
-                    }, Qt::QueuedConnection);
+        for (int idx = 0; idx < candidates.size(); ++idx) {
+            const ServerCredentials &candidate = candidates.at(idx);
+            SshSession ssh;
+            ErrorCode err = ErrorCode::NoError;
+            QByteArray candidateRemote;
+
+            if (!pushLocalState) {
+                QString stdOut;
+                err = ssh.runScript(
+                        candidate,
+                        QStringLiteral("sh -c 'if [ -f \"$HOME/.amnezia/sync.json\" ]; then base64 \"$HOME/.amnezia/sync.json\"; fi'"),
+                        [&stdOut](const QString &data, libssh::Client &) {
+                            stdOut += data;
+                            return ErrorCode::NoError;
+                        });
+                if (err != ErrorCode::NoError) {
+                    lastErr = err;
+                    continue;
                 }
-                return;
+                QString cleanB64 = stdOut.simplified();
+                cleanB64.remove(QLatin1Char(' '));
+                if (!cleanB64.isEmpty()) {
+                    candidateRemote = QByteArray::fromBase64(cleanB64.toUtf8());
+                }
             }
-            QString cleanB64 = stdOut.simplified();
-            cleanB64.remove(QLatin1Char(' '));
-            if (!cleanB64.isEmpty()) {
-                remoteRaw = QByteArray::fromBase64(cleanB64.toUtf8());
+
+            const QByteArray candidateFinal = (pushLocalState || candidateRemote.isEmpty())
+                ? localBackup
+                : mergeAppConfigs(localBackup, candidateRemote);
+
+            err = ssh.uploadFileToHost(candidate, candidateFinal, QStringLiteral("/tmp/amnezia_sync_upload.json"));
+            if (err == ErrorCode::NoError) {
+                err = ssh.runScript(
+                        candidate,
+                        QStringLiteral("sh -c 'mkdir -p \"$HOME/.amnezia\" && chmod 700 \"$HOME/.amnezia\" && chmod 600 /tmp/amnezia_sync_upload.json && mv -f /tmp/amnezia_sync_upload.json \"$HOME/.amnezia/sync.json\"'"));
             }
+
+            if (err == ErrorCode::NoError) {
+                activeCreds = candidate;
+                remoteRaw = candidateRemote;
+                finalConfig = candidateFinal;
+                applyLocally = !pushLocalState && !candidateRemote.isEmpty();
+                syncedPrimary = true;
+                for (int j = idx + 1; j < candidates.size(); ++j) {
+                    remainingServers.append(candidates.at(j));
+                }
+                break;
+            }
+            lastErr = err;
         }
 
-        QByteArray finalConfig = (pushLocalState || remoteRaw.isEmpty())
-            ? localBackup
-            : mergeAppConfigs(localBackup, remoteRaw);
-        bool applyLocally = !pushLocalState && !remoteRaw.isEmpty();
-
-        err = ssh.uploadFileToHost(creds, finalConfig, QStringLiteral("/tmp/amnezia_sync_upload.json"));
-        if (err == ErrorCode::NoError) {
-            err = ssh.runScript(
-                    creds,
-                    QStringLiteral("sh -c 'mkdir -p \"$HOME/.amnezia\" && chmod 700 \"$HOME/.amnezia\" && chmod 600 /tmp/amnezia_sync_upload.json && mv -f /tmp/amnezia_sync_upload.json \"$HOME/.amnezia/sync.json\"'"));
-        }
-
-        if (err == ErrorCode::NoError && allVds.size() > 1) {
-            for (int i = 1; i < allVds.size(); ++i) {
+        if (syncedPrimary && !remainingServers.isEmpty()) {
+            QtConcurrent::blockingMap(remainingServers, [&finalConfig](ServerCredentials &mirrorCreds) {
                 SshSession mirrorSsh;
-                if (mirrorSsh.uploadFileToHost(allVds.at(i), finalConfig, QStringLiteral("/tmp/amnezia_sync_upload.json")) == ErrorCode::NoError) {
+                if (mirrorSsh.uploadFileToHost(mirrorCreds, finalConfig, QStringLiteral("/tmp/amnezia_sync_upload.json")) == ErrorCode::NoError) {
                     mirrorSsh.runScript(
-                            allVds.at(i),
+                            mirrorCreds,
                             QStringLiteral("sh -c 'mkdir -p \"$HOME/.amnezia\" && chmod 700 \"$HOME/.amnezia\" && chmod 600 /tmp/amnezia_sync_upload.json && mv -f /tmp/amnezia_sync_upload.json \"$HOME/.amnezia/sync.json\"'"));
                 }
-            }
+            });
         }
 
         if (!self) {
             return;
         }
-        QMetaObject::invokeMethod(self.data(), [self, creds, err, finalConfig, applyLocally]() {
+        const ErrorCode finalErr = syncedPrimary ? ErrorCode::NoError : lastErr;
+        QMetaObject::invokeMethod(self.data(), [self, creds, activeCreds, finalErr, finalConfig, applyLocally]() {
             if (!self) {
                 return;
             }
-            if (err != ErrorCode::NoError) {
-                QString errMsg = errorString(err);
+            if (finalErr != ErrorCode::NoError || !activeCreds.isValid()) {
+                QString errMsg = errorString(finalErr);
                 if (errMsg.isEmpty()) {
-                    errMsg = tr("Failed to upload sync file to VDS");
+                    errMsg = tr("Failed to connect to any available VDS for sync");
                 }
                 self->setSyncing(false);
                 self->setStatusMessage(errMsg);
                 emit self->syncFinished(false, errMsg);
                 return;
+            }
+
+            const int oldPort = creds.port > 0 ? creds.port : 22;
+            const int newPort = activeCreds.port > 0 ? activeCreds.port : 22;
+            if (activeCreds.hostName != creds.hostName || newPort != oldPort) {
+                const QString vdsUrl = QStringLiteral("%1%2:%3").arg(vdsUrlPrefix, activeCreds.hostName, QString::number(newPort));
+                const QString accountLabel = QStringLiteral("%1@%2:%3").arg(activeCreds.userName, activeCreds.hostName, QString::number(newPort));
+                self->setServerUrl(vdsUrl);
+                self->setToken(activeCreds.secretData);
+                self->setEmail(accountLabel);
+                self->setLoggedIn(true);
             }
 
             if (applyLocally && !self->applyRemoteConfig(finalConfig)) {
@@ -1129,7 +1226,7 @@ void AccountController::syncVds(bool pushLocalState)
             QString currentTime = QDateTime::currentDateTime().toString("dd.MM.yyyy HH:mm:ss");
             self->setLastSyncTime(currentTime);
             self->setSyncing(false);
-            self->setStatusMessage(tr("Synchronized with VDS (%1)").arg(creds.hostName));
+            self->setStatusMessage(tr("Synchronized with VDS (%1)").arg(activeCreds.hostName));
             emit self->syncFinished(true, self->statusMessage());
         }, Qt::QueuedConnection);
     });

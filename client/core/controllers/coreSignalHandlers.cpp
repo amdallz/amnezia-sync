@@ -538,14 +538,23 @@ void CoreSignalHandlers::initNotificationHandler()
             &NotificationHandler::setConnectionState);
 
     connect(m_coreController->m_notificationHandler, &NotificationHandler::raiseRequested, m_coreController->m_pageController, &PageController::raiseMainWindow);
-    connect(m_coreController->m_notificationHandler, &NotificationHandler::connectRequested, m_coreController->m_connectionUiController,
-            static_cast<void (ConnectionUiController::*)()>(&ConnectionUiController::openConnection));
+    connect(m_coreController->m_notificationHandler, &NotificationHandler::connectRequested, this, [this]() {
+        if (!m_coreController->m_connectionUiController->isConnected()
+            && !m_coreController->m_connectionUiController->isConnectionInProgress()) {
+            m_coreController->m_connectionUiController->toggleConnection();
+        }
+    });
     connect(m_coreController->m_notificationHandler, &NotificationHandler::disconnectRequested, m_coreController->m_connectionUiController,
             &ConnectionUiController::closeConnection);
     connect(m_coreController, &CoreController::translationsUpdated, m_coreController->m_notificationHandler, &NotificationHandler::onTranslationsUpdated);
 
     auto* trayHandler = qobject_cast<SystemTrayNotificationHandler*>(m_coreController->m_notificationHandler);
-    connect(m_coreController, &CoreController::websiteUrlChanged, trayHandler, &SystemTrayNotificationHandler::updateWebsiteUrl);
+    if (trayHandler) {
+        connect(m_coreController, &CoreController::websiteUrlChanged, trayHandler, &SystemTrayNotificationHandler::updateWebsiteUrl);
+        trayHandler->setConnectionState(m_coreController->m_connectionUiController->isConnected()
+                                                ? Vpn::ConnectionState::Connected
+                                                : Vpn::ConnectionState::Disconnected);
+    }
 #endif    
 }
 

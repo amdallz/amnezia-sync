@@ -347,6 +347,17 @@ PageType {
                                 text: qsTr("Set as primary sync server")
                                 onClicked: AccountController.connectVdsById(serverId)
                             }
+
+                            LinkButtonType {
+                                Layout.leftMargin: 16
+                                visible: !hasWriteAccess && !isServerFromGatewayApi && hostName !== ""
+                                text: qsTr("Enable SSH sync on this server")
+                                onClicked: {
+                                    vdsNameField.textField.text = name
+                                    vdsHostField.textField.text = hostName
+                                    root.showAddVdsForm = true
+                                }
+                            }
                         }
                     }
 

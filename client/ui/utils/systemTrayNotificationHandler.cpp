@@ -11,8 +11,10 @@
 #endif
 
 #include <QApplication>
+#include <QColor>
 #include <QDesktopServices>
 #include <QIcon>
+#include <QPainter>
 #include <QWindow>
 
 #include "version.h"
@@ -23,6 +25,10 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     , m_systemTrayIcon(parent)
 #endif
 {
+    m_statusLabel = m_menu.addAction(tr("Status: Disconnected"));
+    m_statusLabel->setEnabled(false);
+    m_menu.addSeparator();
+
     m_trayActionShow =  m_menu.addAction(QIcon(":/images/tray/application.png"), tr("Show") + " " + APPLICATION_NAME, this, [this](){
         emit raiseRequested();
     });
@@ -36,16 +42,12 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
         QDesktopServices::openUrl(QUrl(websiteUrl));
     });
 
-    // Quit action: disconnect VPN first on macOS NE, else quit directly
     m_trayActionQuit = m_menu.addAction(QIcon(":/images/tray/cancel.png"),
                                        tr("Quit") + " " + APPLICATION_NAME,
                                        this,
                                        [&](){ qApp->quit(); });
 
 #ifdef Q_OS_MAC
-    // QSystemTrayIcon::setContextMenu crashes on macOS 14+: its menu-tracking
-    // observer reads -[NSEvent clickCount] off a non-mouse event. Own the
-    // NSStatusItem and attach the native NSMenu instead.
     m_statusIcon = new MacOSStatusIcon(this);
     m_statusIcon->setMenu(&m_menu);
 #else
@@ -77,6 +79,7 @@ void SystemTrayNotificationHandler::onTranslationsUpdated()
     m_trayActionDisconnect->setText(tr("Disconnect"));
     m_trayActionVisitWebSite->setText(tr("Visit Website"));
     m_trayActionQuit->setText(tr("Quit")+ " " + APPLICATION_NAME);
+    setTrayState(m_currentState);
 }
 
 void SystemTrayNotificationHandler::updateWebsiteUrl(const QString &newWebsiteUrl) {
@@ -89,9 +92,62 @@ void SystemTrayNotificationHandler::setTrayIcon(const QString &iconPath)
 #ifdef Q_OS_MAC
     m_statusIcon->setIcon(iconPath);
 #else
-    QIcon trayIconMask(QPixmap(iconPath).scaled(128,128));
-    trayIconMask.setIsMask(true);
-    m_systemTrayIcon.setIcon(trayIconMask);
+    QIcon trayIcon(QPixmap(iconPath).scaled(128, 128, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    m_systemTrayIcon.setIcon(trayIcon);
+#endif
+}
+
+void SystemTrayNotificationHandler::setTrayIconForState(Vpn::ConnectionState state)
+{
+#ifdef Q_OS_MAC
+    QString resourcesPath = ":/images/tray/%1";
+    if (state == Vpn::ConnectionState::Connected) {
+        setTrayIcon(QString(resourcesPath).arg(ConnectedTrayIconName));
+    } else if (state == Vpn::ConnectionState::Error) {
+        setTrayIcon(QString(resourcesPath).arg(ErrorTrayIconName));
+    } else {
+        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+    }
+#else
+    const QString basePath = QStringLiteral(":/images/tray/%1").arg(DisconnectedTrayIconName);
+    QPixmap sourcePixmap(basePath);
+    if (sourcePixmap.isNull()) {
+        setTrayIcon(QStringLiteral(":/images/tray/%1").arg(ConnectedTrayIconName));
+        return;
+    }
+
+    QColor tintColor;
+    switch (state) {
+    case Vpn::ConnectionState::Connected:
+        tintColor = QColor(QStringLiteral("#22C55E"));
+        break;
+    case Vpn::ConnectionState::Preparing:
+    case Vpn::ConnectionState::Connecting:
+    case Vpn::ConnectionState::Disconnecting:
+    case Vpn::ConnectionState::Reconnecting:
+        tintColor = QColor(QStringLiteral("#EAB308"));
+        break;
+    case Vpn::ConnectionState::Error:
+        tintColor = QColor(QStringLiteral("#EF4444"));
+        break;
+    case Vpn::ConnectionState::Disconnected:
+    case Vpn::ConnectionState::Unknown:
+    default:
+        tintColor = QColor(QStringLiteral("#64748B"));
+        break;
+    }
+
+    QPixmap colored(128, 128);
+    colored.fill(Qt::transparent);
+    QPainter painter(&colored);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawPixmap(colored.rect(), sourcePixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(colored.rect(), tintColor);
+    painter.end();
+
+    m_systemTrayIcon.setIcon(QIcon(colored));
 #endif
 }
 
@@ -104,60 +160,61 @@ void SystemTrayNotificationHandler::onTrayActivated(QSystemTrayIcon::ActivationR
 
 void SystemTrayNotificationHandler::setTrayState(Vpn::ConnectionState state)
 {
-    QString resourcesPath = ":/images/tray/%1";
+    m_currentState = state;
+    setTrayIconForState(state);
 
+    QString statusText;
     switch (state) {
     case Vpn::ConnectionState::Disconnected:
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Disconnected");
         m_trayActionConnect->setEnabled(true);
         m_trayActionDisconnect->setEnabled(false);
         break;
     case Vpn::ConnectionState::Preparing:
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Preparing...");
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         break;
     case Vpn::ConnectionState::Connecting:
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Connecting...");
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         break;
     case Vpn::ConnectionState::Connected:
-        setTrayIcon(QString(resourcesPath).arg(ConnectedTrayIconName));
+        statusText = tr("Connected");
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         break;
     case Vpn::ConnectionState::Disconnecting:
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Disconnecting...");
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         break;
     case Vpn::ConnectionState::Reconnecting:
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Reconnecting...");
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         break;
     case Vpn::ConnectionState::Error:
-        setTrayIcon(QString(resourcesPath).arg(ErrorTrayIconName));
+        statusText = tr("Connection error");
         m_trayActionConnect->setEnabled(true);
         m_trayActionDisconnect->setEnabled(false);
         break;
     case Vpn::ConnectionState::Unknown:
     default:
-        m_trayActionConnect->setEnabled(false);
-        m_trayActionDisconnect->setEnabled(true);
-        setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+        statusText = tr("Disconnected");
+        m_trayActionConnect->setEnabled(true);
+        m_trayActionDisconnect->setEnabled(false);
+        break;
     }
 
-    //#ifdef Q_OS_MAC
-    //    // Get theme from current user (note, this app can be launched as root application and in this case this theme can be different from theme of real current user )
-    //    bool darkTaskBar = MacOSFunctions::instance().isMenuBarUseDarkTheme();
-    //    darkTaskBar = forceUseBrightIcons ? true : darkTaskBar;
-    //    resourcesPath = ":/images_mac/tray_icon/%1";
-    //    useIconName = useIconName.replace(".png", darkTaskBar ? "@2x.png" : " dark@2x.png");
-    //#endif
+    if (m_statusLabel) {
+        m_statusLabel->setText(tr("Status: %1").arg(statusText));
+    }
+#ifndef Q_OS_MAC
+    m_systemTrayIcon.setToolTip(QStringLiteral("%1 — %2").arg(QStringLiteral(APPLICATION_NAME), statusText));
+#endif
 }
-
 
 void SystemTrayNotificationHandler::notify(NotificationHandler::Message type,
                                            const QString& title,
@@ -169,7 +226,7 @@ void SystemTrayNotificationHandler::notify(NotificationHandler::Message type,
   Q_UNUSED(timerMsec);
   m_statusIcon->showMessage(title, message);
 #else
-  QIcon icon(ConnectedTrayIconName);
+  QIcon icon(QStringLiteral(":/images/tray/%1").arg(ConnectedTrayIconName));
   m_systemTrayIcon.showMessage(title, message, icon, timerMsec);
 #endif
 }
